@@ -1,0 +1,40 @@
+{
+  "name": "wasm-add",
+  "version": "1.0.0",
+  "description": "A minimal WebAssembly add demo using WAT + TypeScript + Node.js",
+  "bin": {
+    "wasm-add": "./dist-tools/cli.js"
+  },
+  "scripts": {
+    "build:wasm": "tsx tools/build-wasm.ts",
+    "build:ts": "tsc -p tsconfig.json",
+    "build": "npm run build:wasm && npm run build:ts",
+    "dev": "tsx tools/cli.ts",
+    "test": "tsx --test tests/unit.test.ts tests/integration.test.ts",
+    "bench": "tsx tools/cli.ts --bench",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true}); require('fs').rmSync('dist-tools',{recursive:true,force:true})\"",
+    "start": "tsx tools/cli.ts",
+    "server": "tsx tools/server.ts",
+    "postinstall": "echo 'Run `npm run build` to compile WAT -> WASM and TypeScript'"
+  },
+  "keywords": [
+    "webassembly",
+    "wasm",
+    "wat",
+    "typescript",
+    "add",
+    "demo"
+  ],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.0",
+    "wabt": "^1.0.32"
+  }
+}

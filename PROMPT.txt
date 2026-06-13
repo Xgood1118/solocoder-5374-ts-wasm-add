@@ -1,0 +1,27 @@
+想演示一下 WebAssembly 的基本玩法，写一个最简单的加法 wasm 模块，然后用 Node.js 加载它跑起来。技术栈用 TypeScript + Node.js，命令行工具的形式。
+
+整个项目结构大概是这样：有一个 src/ 目录放 Rust 源代码（lib.rs），有一个 build.rs 用来编译 wasm 出来（或者手写 wat 文本再用 wat2wasm 编译），有一个 tools/ 目录放 Node 端的加载和测试代码，根目录有 package.json 跟 tsconfig.json。package.json 里要配 build 脚本一键把 Rust 编译成 wasm 产物。
+
+核心功能是这样的：写一个 Rust 函数 add(a: i32, b: i32) -> i32 就是返回 a + b，编译成 wasm 之后导出这个函数。Node 端用 WebAssembly.instantiate 或者 WebAssembly.instantiateStreaming 加载 wasm 字节码，imports 对象传一个空的 env（或者包含必要的 host 函数），exports 里拿到 add 这个函数直接调用。命令行输入两个数字参数，工具内部用 wasm 里的 add 函数算结果然后打印出来。
+
+工具的命令行接口大概是这样：wasm-add 3 5 打印 8，wasm-add --help 显示用法，wasm-add --bench 跑个 100 万次循环测一下 wasm 调用的开销跟纯 JS 对比一下，wasm-add --version 打印版本号。--bench 这个选项是一个隐含功能入口，没明确说要实现但是实际跑性能对比的时候很有用。
+
+错误处理要全面：wasm 文件找不到、wasm 解析失败、exports 里没有 add 函数、传入的参数不是有效数字、参数个数不对，每种情况都要给出友好的错误信息不要直接抛栈。比如参数传了 "abc" 不是数字，就要提示 "argument 'abc' is not a valid integer" 然后退出码 1。
+
+编译流程涉及 wat2wasm 这个工具链，可以用 wabt 项目的 wat2wasm 命令行，也可以用 Rust 的 wat crate 在 build 脚本里调用。或者干脆不用 wat，直接用 wasm-bindgen 写 Rust 然后绑定出 wasm + JS 胶水代码。选其中一种就行，README 里说清楚选了哪种。生成的 wasm 文件放在 dist/ 目录下，.gitignore 忽略掉 build 产物。
+
+参数校验这块，i32 类型意味着传入的数字要在 -2^31 到 2^31-1 之间，超出范围会被 wasm 截断或者抛 trap。命令行要预先校验一下参数范围，如果用户传了 999999999999999 进来要提示数字超出 i32 范围让他换个类型。Rust 那边的 add 函数也要用 i32 显式标注或者用 i64 让 Node 那边传 BigInt。
+
+build 脚本需要解决环境差异：开发机装了 Rust toolchain 跟 wabt，CI 上也要有，要么用 cargo install --locked wabt 要么在 build 脚本里检查工具链缺失就给出明确报错信息。npm postinstall 钩子里面执行 cargo build --target wasm32-unknown-unknown --release 这种操作，跨平台的时候 cargo 路径要处理好。
+
+性能测试这块，--bench 跑的时候输出类似：JS 直接相加 100 万次 50ms，wasm 调用 100 万次 80ms 这种对比数据。影响 wasm 性能的因素主要是实例化开销、JS-wasm 边界的数据拷贝、函数调用本身的固定开销。导出几个数字供用户参考就行不用画图。
+
+测试用例：单元测试用 Node 的 assert 库写几个 case 覆盖正常加法、负数、零、边界值（i32 最大最小）、错误参数。集成测试启动 wasm 加载然后跑一遍典型场景。
+
+坑点提示：wasm-bindgen 自动生成的胶水代码跟我们手写的 loader 不要混用，二选一。Node 的 WebAssembly API 在不同 Node 版本下行为略有不同，老版本不支持 streaming compile 要 fallback。Rust 编译到 wasm32-unknown-unknown 的时候 std 库是禁用的，所有用到的功能都要 no_std 友好或者压根不用 std。
+
+项目结构还可以再扩展一些。types.ts 里定义 TypeScript 类型，add.d.ts 文件里声明 WebAssembly.Exports 里 add 函数的类型（参数 i32、返回 i32），这样 TypeScript 调用的时候能享受类型检查的好处。package.json 里 scripts 字段有 build、test、bench、clean、dev 这几个常用命令。dev 模式用 tsx 或者 ts-node 直接跑 TypeScript 不用先编译。
+
+WAT 文本方式实现的话，可以手写一个 add.wat 文件，包含一个 module 声明、memory 段（wasm 线性内存）、一个 function 段定义 add 函数（两个 i32 参数、一个 i32 返回值、本地变量 + 加法指令）、最后 export 出去。手写 WAT 看起来像汇编但其实不难，比 Rust 编译快多了适合快速 demo。这种方式编译只要一行 wat2wasm add.wat -o add.wasm，缺点是没有高级语言抽象，复杂逻辑写起来痛苦。
+
+实际的 add 演示除了命令行也可以加个 HTTP server 模式。起一个本地 HTTP 服务接收 GET /add?a=3&b=5 这种请求，服务端用 wasm 算完返回 JSON {"result": 8}。这样可以跟浏览器集成做 demo 也可以做微服务用途。HTTP 部分用 Node 标准库的 http 模块就行，TypeScript 加点类型声明让请求参数解析有类型提示。

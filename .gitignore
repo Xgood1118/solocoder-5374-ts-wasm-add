@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-tools/
+*.log
+.DS_Store
+.vscode/
+.idea/
